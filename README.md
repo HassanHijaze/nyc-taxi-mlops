@@ -102,16 +102,6 @@ Response (predicted duration in minutes, with the January model):
 
 Every training run is logged in MLflow and registered as a new version. The `production` alias moves only when the new model's RMSE is less than or equal to the current one's on the same test data.
 
-```mermaid
-flowchart TD
-    A["Train candidate"] --> B["Register new version"]
-    B --> C["Evaluate candidate and current production<br/>on the same test data"]
-    C --> D{"Candidate RMSE <=<br/>production RMSE?"}
-    D -- yes --> E["Move production alias<br/>+ write data/reference.parquet"]
-    E --> F["docker compose up -d --force-recreate api evidently"]
-    D -- no --> G["Keep current production model<br/>(candidate stays registered)"]
-```
-
 In CI, a pull request fails if the candidate's RMSE is above 5.5.
 
 **Rollback:** `MLFLOW_TRACKING_URI=http://localhost:5000 uv run python -m src.rollback --version <N>` moves the `production` alias back to version N and rebuilds the reference data for it.
