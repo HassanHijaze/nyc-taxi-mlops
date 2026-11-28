@@ -100,8 +100,9 @@ def add_event(event: Event):
         window.append(event.model_dump())
         event_count += 1
         WINDOW_ROWS.set(len(window))
-        if event_count % RUN_EVERY == 0:
-            compute_drift(pd.DataFrame(window))
+        current = pd.DataFrame(window) if event_count % RUN_EVERY == 0 else None
+    if current is not None:
+        compute_drift(current)
     return {"status": "ok"}
 
 
