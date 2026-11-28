@@ -167,3 +167,4 @@ cython_debug/
 /mlflow.db*
 reports/
 models/
+monitoring/slack_webhook_url

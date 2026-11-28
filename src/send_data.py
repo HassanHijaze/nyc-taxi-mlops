@@ -15,9 +15,17 @@ def main():
     parser.add_argument(
         "--sleep", type=float, default=0.0, help="seconds between requests"
     )
+    parser.add_argument(
+        "--shift",
+        type=float,
+        default=1.0,
+        help="multiply trip_distance to simulate drift",
+    )
     args = parser.parse_args()
 
     df = preprocess(load_data(download_data(YEAR, args.month, COLOR)))
+    # Keep within the API's accepted range (0.1 to 100 miles)
+    df["trip_distance"] = (df["trip_distance"] * args.shift).clip(0.1, 100)
     trips = df.drop(columns=["duration"]).head(args.n).to_dict(orient="records")
 
     for i, trip in enumerate(trips, start=1):

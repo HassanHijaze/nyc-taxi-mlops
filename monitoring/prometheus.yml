@@ -13,3 +13,7 @@ scrape_configs:
   - job_name: evidently
     static_configs:
       - targets: ["evidently:8001"]
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["alertmanager:9093"]
