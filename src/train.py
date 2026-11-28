@@ -78,24 +78,43 @@ def evaluate(pipeline, X_test, y_test):
     return root_mean_squared_error(y_test, y_pred)
 
 
+def setup_tracking():
+    load_dotenv()
+    mlflow.set_tracking_uri(os.getenv("MLFLOW_TRACKING_URI", "sqlite:///mlflow.db"))
+
+
+# Reference data for drift monitoring: test inputs plus the model's predictions
+def build_reference(model, X_test):
+    reference = X_test.sample(n=5000, random_state=42)
+    reference["prediction"] = model.predict(reference.to_dict(orient="records"))
+    return reference
+
+
 def should_promote(new_rmse, production_rmse):
     # Promote if there is no production model yet or the new one is at least as good
     return production_rmse is None or new_rmse <= production_rmse
 
 
-def get_production(client, X_test, y_test):
-    """Return (version, rmse) of the production model on the given test data,
-    or (None, None) if there is no production model."""
+def get_production_version(client):
+    """Return the version number of the production model, or None if there is none."""
     try:
-        mv = client.get_model_version_by_alias(MODEL_NAME, "production")
+        return client.get_model_version_by_alias(MODEL_NAME, "production").version
     except MlflowException as exc:
         # MLflow reports a missing alias as INVALID_PARAMETER_VALUE; re-raise anything else.
         if exc.error_code != "INVALID_PARAMETER_VALUE":
             raise
+        return None
+
+
+def get_production(client, X_test, y_test):
+    """Return (version, rmse) of the production model on the given test data,
+    or (None, None) if there is no production model."""
+    version = get_production_version(client)
+    if version is None:
         return None, None
     # Score production on the same test data as the candidate, for a fair comparison
     production_model = mlflow.sklearn.load_model(f"models:/{MODEL_NAME}@production")
-    return mv.version, evaluate(production_model, X_test, y_test)
+    return version, evaluate(production_model, X_test, y_test)
 
 
 def main():
@@ -103,8 +122,7 @@ def main():
     parser.add_argument("--month", type=int, default=MONTH, help="month of 2024 data")
     args = parser.parse_args()
 
-    load_dotenv()
-    mlflow.set_tracking_uri(os.getenv("MLFLOW_TRACKING_URI", "sqlite:///mlflow.db"))
+    setup_tracking()
     mlflow.set_experiment(EXPERIMENT_NAME)
 
     data_path = download_data(YEAR, args.month, COLOR)
@@ -162,12 +180,8 @@ def main():
             client.set_registered_model_alias(
                 name=MODEL_NAME, version=mv.version, alias="production"
             )
-            # Reference data for drift monitoring, written only for the production model
-            reference = X_test.sample(n=5000, random_state=42)
-            reference["prediction"] = pipeline.predict(
-                reference.to_dict(orient="records")
-            )
-            reference.to_parquet("data/reference.parquet")
+            # Written only for the production model, so drift monitoring matches it
+            build_reference(pipeline, X_test).to_parquet("data/reference.parquet")
 
     print(f"RMSE: {rmse}")
     print(f"Registered model: {MODEL_NAME}, version {mv.version}")

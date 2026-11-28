@@ -1,6 +1,6 @@
 import pandas as pd
 
-from src.train import FEATURES, TARGET, preprocess, should_promote
+from src.train import FEATURES, TARGET, build_reference, preprocess, should_promote
 
 
 def make_trips():
@@ -57,3 +57,22 @@ def test_should_promote_equal_model():
 
 def test_should_not_promote_worse_model():
     assert not should_promote(5.1, 5.0)
+
+
+class ConstantModel:
+    def predict(self, records):
+        return [7.0] * len(records)
+
+
+def test_build_reference_samples_5000_rows_with_predictions():
+    X_test = pd.DataFrame(
+        {
+            "PULocationID": ["74"] * 6000,
+            "DOLocationID": ["75"] * 6000,
+            "trip_distance": [2.0] * 6000,
+        }
+    )
+    reference = build_reference(ConstantModel(), X_test)
+    assert len(reference) == 5000
+    assert list(reference.columns) == FEATURES + ["prediction"]
+    assert (reference["prediction"] == 7.0).all()
