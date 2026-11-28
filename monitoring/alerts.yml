@@ -8,3 +8,4 @@ groups:
           severity: warning
         annotations:
           summary: "Prediction drift score is above 0.1"
+          description: "Current score: {{ $value | printf \"%.3f\" }}. Check reports/drift_report.html and decide whether to retrain."
