@@ -1,3 +1,4 @@
+import argparse
 import logging
 import os
 from pathlib import Path
@@ -82,8 +83,9 @@ def should_promote(new_rmse, production_rmse):
     return production_rmse is None or new_rmse <= production_rmse
 
 
-def get_production(client):
-    """Return (version, rmse) of the production model, or (None, None) if there is none."""
+def get_production(client, X_test, y_test):
+    """Return (version, rmse) of the production model on the given test data,
+    or (None, None) if there is no production model."""
     try:
         mv = client.get_model_version_by_alias(MODEL_NAME, "production")
     except MlflowException as exc:
@@ -91,15 +93,21 @@ def get_production(client):
         if exc.error_code != "INVALID_PARAMETER_VALUE":
             raise
         return None, None
-    return mv.version, client.get_run(mv.run_id).data.metrics.get("rmse")
+    # Score production on the same test data as the candidate, for a fair comparison
+    production_model = mlflow.sklearn.load_model(f"models:/{MODEL_NAME}@production")
+    return mv.version, evaluate(production_model, X_test, y_test)
 
 
 def main():
+    parser = argparse.ArgumentParser(description="Train the taxi duration model.")
+    parser.add_argument("--month", type=int, default=MONTH, help="month of 2024 data")
+    args = parser.parse_args()
+
     load_dotenv()
     mlflow.set_tracking_uri(os.getenv("MLFLOW_TRACKING_URI", "sqlite:///mlflow.db"))
     mlflow.set_experiment(EXPERIMENT_NAME)
 
-    data_path = download_data(YEAR, MONTH, COLOR)
+    data_path = download_data(YEAR, args.month, COLOR)
     df = load_data(data_path)
     df_processed = preprocess(df)
     X_train, X_test, y_train, y_test = split(df_processed)
@@ -111,7 +119,7 @@ def main():
                 "developer": "Hassan",
                 "dataset": f"{COLOR}-taxi",
                 "year": YEAR,
-                "month": MONTH,
+                "month": args.month,
                 "features": FEATURES,
                 "target": TARGET,
             }
@@ -148,7 +156,7 @@ def main():
             run_id=run.info.run_id,
         )
 
-        production_version, production_rmse = get_production(client)
+        production_version, production_rmse = get_production(client, X_test, y_test)
         promoted = should_promote(rmse, production_rmse)
         if promoted:
             client.set_registered_model_alias(
@@ -163,13 +171,19 @@ def main():
 
     print(f"RMSE: {rmse}")
     print(f"Registered model: {MODEL_NAME}, version {mv.version}")
-    if promoted:
-        print(f"Promoted version {mv.version} to production")
+    if production_rmse is None:
+        production = "no production model"
     else:
-        print(
-            f"Kept version {production_version} in production "
-            f"(new RMSE {rmse} > {production_rmse})"
-        )
+        production = f"production RMSE {production_rmse:.4f}"
+    decision = (
+        f"promoted version {mv.version}"
+        if promoted
+        else f"kept version {production_version}"
+    )
+    print(
+        f"Candidate RMSE {rmse:.4f} vs {production} "
+        f"on {YEAR}-{args.month:02d}: {decision}"
+    )
     print(f"Saved model: {model_path}")
 
 

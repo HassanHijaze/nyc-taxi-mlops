@@ -13,10 +13,18 @@ from starlette.responses import Response
 
 REFERENCE_PATH = os.getenv("REFERENCE_PATH", "data/reference.parquet")
 REPORT_PATH = Path(os.getenv("REPORT_PATH", "reports/drift_report.html"))
-WINDOW_SIZE = 200  # number of recent predictions compared with the reference
+WINDOW_SIZE = 500  # number of recent predictions compared with the reference
 RUN_EVERY = 50  # recompute drift after this many new events
 
 COLUMNS = ["PULocationID", "DOLocationID", "trip_distance", "prediction"]
+# Location thresholds calibrated on 30 random 500-trip January windows (no real drift):
+# noise max was 0.188 (PU) and 0.264 (DO), so thresholds sit just above it
+THRESHOLDS = {
+    "PULocationID": 0.22,
+    "DOLocationID": 0.30,
+    "trip_distance": 0.1,
+    "prediction": 0.1,
+}
 # Zero-padded labels so Grafana sorts the buckets in the right order
 BINS = [0, 5, 10, 15, 20, 30, 45, 60, float("inf")]
 BUCKETS = ["00-05", "05-10", "10-15", "15-20", "20-30", "30-45", "45-60", "60+"]
@@ -28,6 +36,9 @@ PREDICTION_DRIFT_SCORE = Gauge(
 )
 COLUMN_DRIFT_SCORE = Gauge(
     "evidently_column_drift_score", "Drift score per column.", ["column"]
+)
+COLUMN_DRIFTED = Gauge(
+    "evidently_column_drifted", "1 if the column drifted, else 0.", ["column"]
 )
 DURATION_SHARE = Gauge(
     "evidently_duration_share",
@@ -63,7 +74,8 @@ set_duration_shares("training", reference["prediction"])
 
 def compute_drift(current: pd.DataFrame) -> None:
     report = Report(
-        [DriftedColumnsCount()] + [ValueDrift(column=column) for column in COLUMNS]
+        [DriftedColumnsCount(per_column_threshold=THRESHOLDS)]
+        + [ValueDrift(column=c, threshold=THRESHOLDS[c]) for c in COLUMNS]
     )
     snapshot = report.run(reference_data=reference, current_data=current)
     results = snapshot.dict()["metrics"]
@@ -71,6 +83,9 @@ def compute_drift(current: pd.DataFrame) -> None:
     DRIFT_SHARE.set(results[0]["value"]["share"])
     for column, result in zip(COLUMNS, results[1:]):
         COLUMN_DRIFT_SCORE.labels(column=column).set(result["value"])
+        COLUMN_DRIFTED.labels(column=column).set(
+            int(result["value"] > THRESHOLDS[column])
+        )
     PREDICTION_DRIFT_SCORE.set(results[COLUMNS.index("prediction") + 1]["value"])
     set_duration_shares("current", current["prediction"])
 
