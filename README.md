@@ -4,8 +4,6 @@
 
 A linear regression model that predicts NYC green taxi trip duration, turned from a notebook into an MLOps workflow: versioned data, tracked and registered models, CI training, a prediction API, and drift monitoring.
 
-> **Note:** `trip_distance` is the taximeter distance measured during the trip. The model therefore replays historical trips; it does not predict duration at pickup time.
-
 ## Before and after retraining
 
 Drift with the January model:
@@ -15,28 +13,6 @@ Drift with the January model:
 After retraining on August:
 
 ![Grafana dashboard after retraining](assets/grafana-after.png)
-
-## Architecture
-
-```mermaid
-flowchart LR
-    subgraph Data
-        DVC["DVC"] --> DagsHub["DagsHub remote"]
-    end
-
-    subgraph CI["GitHub Actions (PR to main)"]
-        Lint["Lint"] --> Tests["Tests"] --> TrainCI["Train"] --> Comment["RMSE comment on PR"]
-    end
-
-    Train["train.py"] --> MLflow["MLflow<br/>tracking + registry"]
-    MLflow -- "model @production" --> API["FastAPI<br/>/predict"]
-    API -- "features + prediction" --> Evidently["Evidently<br/>drift service"]
-    Prometheus["Prometheus"] -- scrapes --> API
-    Prometheus -- scrapes --> Evidently
-    Grafana["Grafana"] -- reads --> Prometheus
-    Prometheus -- alerts --> Alertmanager["Alertmanager"]
-    Alertmanager -- notifies --> Slack["Slack<br/>#mlops-alerts"]
-```
 
 ## Tech stack
 
