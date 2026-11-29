@@ -12,4 +12,4 @@ receivers:
         channel: "#mlops-alerts"
         send_resolved: true
         title: '{{ .CommonLabels.alertname }} is {{ .Status }}'
-        text: '{{ range .Alerts }}{{ .Annotations.summary }}. {{ .Annotations.description }}{{ end }}'
+        text: '{{ if eq .Status "firing" }}{{ range .Alerts }}{{ .Annotations.summary }}. {{ .Annotations.description }}{{ end }}{{ else }}Drift is back below 0.1. No action needed.{{ end }}'

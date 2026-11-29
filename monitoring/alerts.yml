@@ -4,6 +4,7 @@ groups:
       - alert: PredictionDrift
         expr: evidently_prediction_drift_score > 0.1
         for: 1m
+        keep_firing_for: 5m
         labels:
           severity: warning
         annotations:
